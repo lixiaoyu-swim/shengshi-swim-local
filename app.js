@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.2.1";
+const APP_VERSION = "1.3.0";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -358,6 +358,7 @@ function normaliseState(raw) {
           ? raw.coach.avatar
           : "",
     },
+    training: Array.isArray(raw.training) ? raw.training.filter(x=>typeof x?.date==="string" && typeof x.id==="string" && x.marks && typeof x.marks==="object") : [],
     students: raw.students
       .filter((student) => student?.id && student?.name)
       .map((student) => ({
@@ -1212,6 +1213,7 @@ function renderAccountChrome() {
 
 function routeInfo() {
   const raw = (location.hash || "#dashboard").slice(1);
+  if (raw.startsWith("training/")) return {name:"training",id:raw.slice(9)};
   if (raw.startsWith("student/")) {
     return { name: "student", id: raw.slice("student/".length) };
   }
@@ -1284,10 +1286,11 @@ function render(focusId = null) {
   } else if (route.name === "settings") {
     html = renderSettingsPage();
   } else {
-    html = renderDashboardPage();
+    html = route.name==="training" ? trainingPage() : renderDashboardPage();
   }
 
   app.innerHTML = html;
+  if (route.name==="training") bindTraining();
   setActiveNav(route.name);
   document.title = pageTitle(route);
   const mobileQuickAdd = document.querySelector("#mobileQuickAdd");
@@ -1343,6 +1346,7 @@ function pageTitle(route) {
   if (route.name === "accounts") return "账户管理 · 省实游泳队";
   const titles = {
     dashboard: "总览 · 省实游泳队",
+    training: "训练与考勤 · 省实游泳队",
     students: "学生档案 · 省实游泳队",
     records: "比赛成绩 · 省实游泳队",
     penalties: "长距离惩罚 · 省实游泳队",
@@ -1433,6 +1437,7 @@ function renderDashboardPage() {
           <p>集中管理队员档案、比赛表现与训练惩罚，让每一段进步都有迹可循。</p>
           <div class="inline-actions">
             <button class="button button-light" data-action="add-record">${ICONS.plus}录入成绩</button>
+            <button class="button button-light" data-route="training">训练与考勤</button>
             <button class="button button-light" data-route="students">查看队员</button>
           </div>
         </div>
@@ -3971,7 +3976,7 @@ function clearAllData() {
     title: "清空全部数据？",
     submitText: "确认清空",
     danger: true,
-    body: '<p class="delete-copy">当前设备上的全部学生、成绩、惩罚和教练头像都会被删除，队伍会变成空白状态。此操作无法撤销，建议先导出备份。</p>',
+    body: '<p class="delete-copy">当前设备上的全部学生、课程考勤、成绩、惩罚和教练头像都会被删除，队伍会变成空白状态。此操作无法撤销，建议先导出备份。</p>',
     onSubmit: () => {
       state = emptyDataState();
       saveState();
@@ -4543,3 +4548,54 @@ async function bootstrap() {
 }
 
 bootstrap();
+
+function trainingPage() {
+  const sessions = [...(state.training || [])].sort((a,b)=>b.date.localeCompare(a.date));
+  const edit = sessions.find(x=>x.id===location.hash.split('/')[1]);
+  const roster = state.students.filter(s=>s.status==='active' || edit?.marks?.[s.id]);
+  const month = todayISO().slice(0,7);
+  const volume = sessions.filter(x=>x.date.startsWith(month)).reduce((n,x)=>n+Number(x.meters),0);
+  const options = (items,active)=>items.map(v=>`<option ${v===active?'selected':''}>${v}</option>`).join('');
+  return `<div class="page pool">
+    <div class="inline-actions"><button class="button" data-route="dashboard">← 总览</button>
+    <h2>训练与考勤</h2><span>本月计划 · ${volume.toLocaleString()} 米</span></div>
+    <form id="workout" class="poolCard">
+    <h3>${edit?'编辑课程':'新建课程'}</h3>
+    <div class="poolFields">
+    <label>日期<input type="date" name="date" required value="${esc(edit?.date||todayISO())}"></label>
+    <label>课次<select name="slot">${options(['早训','午训','晚训'],edit?.slot)}</select></label>
+    <label>重点<select name="focus">${options(['技术','耐力','冲刺','恢复','混合泳'],edit?.focus)}</select></label>
+    <label>水平<select name="level">${options(['基础','进阶','竞技'],edit?.level)}</select></label>
+    <label>计划距离（米）<input name="meters" type="number" min="25" step="25" max="20000" required value="${Number(edit?.meters||2000)}"></label></div>
+    <label>训练内容<textarea name="plan" rows="5" maxlength="6000" placeholder="热身、主项、间歇和放松…">${esc(edit?.plan||'')}</textarea></label>
+
+    <hr><h3>点名 · <span id="rollCount"></span></h3>
+    <button type="button" class="button" id="fillPresent">未登记者标为出勤</button>
+    ${roster.map((s,i)=>`<label class="roll">${esc(s.name)} <select data-person="${i}">${options(['未登记','出勤','请假','缺勤'],edit?.marks?.[s.id])}</select></label>`).join('')||'<p>暂无在训队员，请先在学生档案中添加。</p>'}
+    <div class="inline-actions"><button class="button button-primary">保存课程与考勤</button>
+    ${edit?'<button type="button" class="button" data-route="training">取消编辑</button>':''}</div></form>
+    <section class="poolCard"><h3>课程记录 · ${sessions.length} 节</h3>
+    ${sessions.map(x=>`<div class="roll"><div><strong>${esc(x.date)} · ${esc(x.slot)} · ${esc(x.focus)}</strong><p>${Number(x.meters)} 米 · 出勤 ${Object.values(x.marks||{}).filter(v=>v==='出勤').length} / ${Object.keys(x.marks||{}).length} 人</p></div><button class="button" data-route="training/${esc(x.id)}">查看 / 点名</button></div>`).join('')||'<p>保存后可在这里补登考勤。</p>'}</section></div>`;
+}
+
+function bindTraining(){
+  const form=document.querySelector('#workout');
+  const edit=state.training?.find(x=>x.id===location.hash.split('/')[1]);
+  const roster=state.students.filter(s=>s.status==='active'||edit?.marks?.[s.id]);
+  const rows=[...form.querySelectorAll('[data-person]')];
+  function count(){
+    form.querySelector('#rollCount').textContent=['出勤','请假','缺勤','未登记'].map(v=>v+' '+rows.filter(r=>r.value===v).length).join(' · ');
+  }
+  form.onchange=count;
+  form.querySelector('#fillPresent').onclick=()=>{rows.forEach(r=>{if(r.value==='未登记')r.value='出勤'});count()};
+  count();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const values=Object.fromEntries(new FormData(form));
+    const list=state.training||[];
+    if(list.some(x=>x.id!==edit?.id&&x.date===values.date&&x.slot===values.slot))return showToast('该课次已存在，请在课程记录中编辑');
+    const marks=Object.fromEntries(rows.map((r,i)=>[roster[i].id,r.value]));
+    state.training=[{...values,marks,id:edit?.id||uid('course')},...list.filter(x=>x!==edit)];
+    saveState(); navigate('training');showToast('已更新本机课程与考勤');
+  };
+}
