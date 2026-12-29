@@ -4816,3 +4816,10 @@ main {
 .pool p,.pool #rollCount{font-size:14px;color:#476879}
 .pool .button:not(.button-primary){background:#e1f4f5;color:#0c5963;justify-self:start}
 .pool hr{width:100%;border:0;border-top:1px solid #dce8ec}
+.dailyLine{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:5px;align-items:center;padding:10px 0;border-bottom:1px solid #deebee;overflow-wrap:anywhere}
+.dailyLine button{font-size:14px;padding:0 8px;min-height:42px;background:#edf3f6;color:#355365;border-radius:9px;border:1px solid transparent}
+.dailyLine [aria-pressed=true]{background:#087469;color:white}
+.dailyLine [data-choice="1"][aria-pressed=true]{background:#b63242}
+.dailyLine [data-choice="2"][aria-pressed=true]{background:#945600}
+.poolCard{scroll-margin-top:78px;grid-template-columns:minmax(0,1fr)}
+.pool #dayCount{font-size:14px}

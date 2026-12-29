@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.4.0";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -358,6 +358,7 @@ function normaliseState(raw) {
           ? raw.coach.avatar
           : "",
     },
+    daily: raw.daily && typeof raw.daily==="object" ? raw.daily : {},
     training: Array.isArray(raw.training) ? raw.training.filter(x=>typeof x?.date==="string" && typeof x.id==="string" && x.marks && typeof x.marks==="object") : [],
     students: raw.students
       .filter((student) => student?.id && student?.name)
@@ -4552,13 +4553,33 @@ bootstrap();
 function trainingPage() {
   const sessions = [...(state.training || [])].sort((a,b)=>b.date.localeCompare(a.date));
   const edit = sessions.find(x=>x.id===location.hash.split('/')[1]);
-  const roster = state.students.filter(s=>s.status==='active' || edit?.marks?.[s.id]);
+
   const month = todayISO().slice(0,7);
   const volume = sessions.filter(x=>x.date.startsWith(month)).reduce((n,x)=>n+Number(x.meters),0);
   const options = (items,active)=>items.map(v=>`<option ${v===active?'selected':''}>${v}</option>`).join('');
   return `<div class="page pool">
     <div class="inline-actions"><button class="button" data-route="dashboard">← 总览</button>
     <h2>训练与考勤</h2><span>本月计划 · ${volume.toLocaleString()} 米</span></div>
+    <div class="inline-actions"><button class="button" id="openDay">每日考勤</button><button class="button" id="openAI">AI 训练助手</button></div>
+    <section class="poolCard" id="dailyCard">
+      <h3>每日考勤</h3>
+      <div class="inline-actions"><input type="date" aria-label="考勤日期" style="width:170px" id="dayPick" value="${todayISO()}"><button class="button" id="goToday">今天</button></div>
+      <p>每天一份，点击即保存到本机。切换日期可补登。</p>
+      <strong id="dayCount" aria-live="polite"></strong>
+      <button class="button" id="fillPresent">未点名的全设为出勤</button>
+      <div id="dailyRows"></div>
+      <details><summary>查看旧版分课次考勤</summary>
+      ${sessions.filter(x=>Object.keys(x.marks).length).map(x=>`<p>${esc(x.date)} · ${esc(x.slot)}<br>${Object.entries(x.marks).map(([id,v])=>esc(state.students.find(s=>s.id===id)?.name||'已移除')+' '+esc(v)).join('，')}</p>`).join('')||'暂无旧记录'}</details>
+    </section>
+    <section class="poolCard" id="aiPanel">
+      <h3>DeepSeek · AI 训练助手</h3>
+      <label>API Key<input type="password" autocomplete="off" id="dsKey" placeholder="粘贴自己的 DeepSeek API Key"></label>
+      <p>仅本页临时使用，不写入备份。只向 DeepSeek 发送密钥及下方课程的重点、水平和距离，按你的账户计费。请勿在共享设备输入。</p>
+      <div class="inline-actions"><button class="button button-primary" id="makePlan">生成训练草稿</button><button class="button" id="forgetKey">清除密钥</button></div>
+      <p role="status" id="dsInfo">可先调整下方课程参数，再生成。请教练核对后采用。</p>
+      <div id="dsPreview" hidden><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit" id="dsText"></pre><button class="button" id="usePlan">采用草稿</button></div>
+    </section>
+
     <form id="workout" class="poolCard">
     <h3>${edit?'编辑课程':'新建课程'}</h3>
     <div class="poolFields">
@@ -4569,33 +4590,78 @@ function trainingPage() {
     <label>计划距离（米）<input name="meters" type="number" min="25" step="25" max="20000" required value="${Number(edit?.meters||2000)}"></label></div>
     <label>训练内容<textarea name="plan" rows="5" maxlength="6000" placeholder="热身、主项、间歇和放松…">${esc(edit?.plan||'')}</textarea></label>
 
-    <hr><h3>点名 · <span id="rollCount"></span></h3>
-    <button type="button" class="button" id="fillPresent">未登记者标为出勤</button>
-    ${roster.map((s,i)=>`<label class="roll">${esc(s.name)} <select data-person="${i}">${options(['未登记','出勤','请假','缺勤'],edit?.marks?.[s.id])}</select></label>`).join('')||'<p>暂无在训队员，请先在学生档案中添加。</p>'}
-    <div class="inline-actions"><button class="button button-primary">保存课程与考勤</button>
-    ${edit?'<button type="button" class="button" data-route="training">取消编辑</button>':''}</div></form>
+    <button class="button button-primary">保存课程</button><div>    ${edit?'<button type="button" class="button" data-route="training">取消编辑</button>':''}</div></form>
     <section class="poolCard"><h3>课程记录 · ${sessions.length} 节</h3>
-    ${sessions.map(x=>`<div class="roll"><div><strong>${esc(x.date)} · ${esc(x.slot)} · ${esc(x.focus)}</strong><p>${Number(x.meters)} 米 · 出勤 ${Object.values(x.marks||{}).filter(v=>v==='出勤').length} / ${Object.keys(x.marks||{}).length} 人</p></div><button class="button" data-route="training/${esc(x.id)}">查看 / 点名</button></div>`).join('')||'<p>保存后可在这里补登考勤。</p>'}</section></div>`;
+    ${sessions.map(x=>`<div class="roll"><div><strong>${esc(x.date)} · ${esc(x.slot)} · ${esc(x.focus)}</strong><p>${Number(x.meters)} 米</p></div><button class="button" data-route="training/${esc(x.id)}">编辑课程</button></div>`).join('')||'<p>保存后可在这里编辑课程。</p>'}</section></div>`;
 }
 
 function bindTraining(){
   const form=document.querySelector('#workout');
   const edit=state.training?.find(x=>x.id===location.hash.split('/')[1]);
-  const roster=state.students.filter(s=>s.status==='active'||edit?.marks?.[s.id]);
-  const rows=[...form.querySelectorAll('[data-person]')];
-  function count(){
-    form.querySelector('#rollCount').textContent=['出勤','请假','缺勤','未登记'].map(v=>v+' '+rows.filter(r=>r.value===v).length).join(' · ');
+  const el=id=>document.getElementById(id);
+  const day=el('dayPick');
+  const statuses=['出勤','缺勤','请假'];
+  const jump=id=>el(id).scrollIntoView({block:'start'});
+  el('openDay').onclick=()=>jump('dailyCard');
+  el('openAI').onclick=()=>jump('aiPanel');
+  function drawDay(){
+    if(!day.value)day.value=todayISO();
+    const marks=state.daily?.[day.value]||{};
+    const people=state.students.filter(s=>s.status==='active'||Object.hasOwn(marks,s.id));
+    const counts=statuses.map(v=>people.filter(s=>marks[s.id]===v).length);
+    el('dayCount').textContent=statuses.map((v,i)=>v+' '+counts[i]).join(' · ')+' · 待点 '+(people.length-counts.reduce((a,b)=>a+b,0));
+    el('dailyRows').innerHTML=people.map((s,i)=>`<div class="dailyLine"><strong>${esc(s.name)}</strong>${statuses.map((v,j)=>`<button data-row="${i}" data-choice="${j}" aria-pressed="${marks[s.id]===v}">${v}</button>`).join('')}</div>`).join('')||'暂无在训学生，请在学生档案中添加。';
+    function store(next){
+      state.daily={...state.daily,[day.value]:next};
+      saveState();drawDay();
+    }
+    el('dailyRows').onclick=e=>{
+      const btn=e.target.closest('[data-row]');
+      if(!btn)return;
+      const id=people[btn.dataset.row].id;
+      const next={...marks,[id]:statuses[btn.dataset.choice]};
+      if(next[id]===marks[id])delete next[id];
+      store(next);
+    };
+    el('fillPresent').onclick=()=>store({...Object.fromEntries(people.map(s=>[s.id,'出勤'])),...marks});
   }
-  form.onchange=count;
-  form.querySelector('#fillPresent').onclick=()=>{rows.forEach(r=>{if(r.value==='未登记')r.value='出勤'});count()};
-  count();
+  day.onchange=drawDay;
+  el('goToday').onclick=()=>{day.value=todayISO();drawDay()};
+  drawDay();
+  if(edit)requestAnimationFrame(()=>form.scrollIntoView());
+  const key=el('dsKey'), info=el('dsInfo'), generate=el('makePlan'), preview=el('dsPreview'), text=el('dsText');
+  el('forgetKey').onclick=()=>{key.value='';info.textContent='密钥已清除'};
+  generate.onclick=async()=>{
+    if(!key.value.trim()){info.textContent='请先填写 DeepSeek API Key';key.focus();return}
+    const {focus,level,meters}=form.elements;
+    if(!meters.reportValidity())return;
+    generate.disabled=true;preview.hidden=true;info.textContent='正在生成，请稍候…';
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),60000);
+    try{
+      const res=await fetch('https://api.deepseek.com/chat/completions',{
+        method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.value.trim()},
+        body:JSON.stringify({model:'deepseek-flash',thinking:{type:'disabled'},max_tokens:1500,messages:[{role:'user',content:`用中文纯文本编排游泳训练课草案，水平${level.value}，重点${focus.value}，总量${Number(meters.value)}米。列热身、主项、放松各组距离、次数、间歇，核对总量，不安排憋气挑战。`}]})
+      });
+      if(!res.ok){info.textContent=({401:'密钥无效，请重新填写',402:'账户余额不足',429:'请求过于频繁'})[res.status]||'生成失败，状态码 '+res.status;return}
+      const choice=(await res.json()).choices?.[0];
+      if(!choice?.message?.content||choice.finish_reason!=='stop')throw Error();
+      text.textContent=choice.message.content;preview.hidden=false;info.textContent='草稿已生成，请核对后采用。';
+    }catch{info.textContent='请求失败或超时，请检查网络和接口可用性。'}
+    finally{clearTimeout(timer);generate.disabled=false}
+  };
+  el('usePlan').onclick=()=>{
+    const plan=form.elements.plan;
+    if(plan.value&&!confirm('替换现有训练内容？'))return;
+    plan.value=text.textContent;form.scrollIntoView();
+  };
   form.onsubmit=e=>{
     e.preventDefault();
     const values=Object.fromEntries(new FormData(form));
     const list=state.training||[];
     if(list.some(x=>x.id!==edit?.id&&x.date===values.date&&x.slot===values.slot))return showToast('该课次已存在，请在课程记录中编辑');
-    const marks=Object.fromEntries(rows.map((r,i)=>[roster[i].id,r.value]));
+    const marks=edit?.marks||{};
     state.training=[{...values,marks,id:edit?.id||uid('course')},...list.filter(x=>x!==edit)];
-    saveState(); navigate('training');showToast('已更新本机课程与考勤');
+    saveState(); navigate('training');showToast('已更新本机课程');
   };
 }
