@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.6.0";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -1874,9 +1874,7 @@ function renderStudentPage(studentId) {
   ui.chartEventByStudent[student.id] = chartEvent;
   const pbCount = roundedRectCount(student.id);
   const [avatarBg, avatarInk] = avatarFor(student);
-  const age = student.birthDate
-    ? Math.max(0, new Date().getFullYear() - toDateObject(student.birthDate).getFullYear())
-    : null;
+  const age = fullAge(student.birthDate);
   const pendingPenalties = penalties.filter((penalty) => penalty.status !== "completed");
 
   return `
@@ -1892,6 +1890,7 @@ function renderStudentPage(studentId) {
             <span>${esc(student.group || "未分组")}</span>
             <span>${esc(student.grade || "年级未填")}</span>
             <span>${esc(student.gender || "性别未填")}${age !== null ? ` · ${age} 岁` : ""}</span>
+            ${yearsLabel(student) ? `<span>训练年限 ${yearsLabel(student)}</span>` : ""}
             <span>加入于 ${esc(formatDate(student.joinedAt, true))}</span>
             ${student.guardian ? `<span>联系人 ${esc(student.guardian)}</span>` : ""}
             ${student.phone ? `<span>电话 ${esc(student.phone)}</span>` : ""}
@@ -3098,6 +3097,10 @@ function openStudentModal(studentId = null) {
           <input id="studentBirthDate" name="birthDate" type="date" value="${esc(student?.birthDate || "")}" />
         </div>
         <div class="field">
+          <label for="trainingYears">训练年限（年，可选）</label>
+          <input id="trainingYears" type="number" name="trainingYears" min="0" max="100" step="0.1" placeholder="例如 3.5" value="${esc(student?.trainingYears ?? '')}" />
+        </div>
+        <div class="field">
           <label for="studentJoinedAt">入队日期</label>
           <input id="studentJoinedAt" name="joinedAt" type="date" value="${esc(student?.joinedAt || todayISO())}" />
         </div>
@@ -3147,6 +3150,7 @@ function openStudentModal(studentId = null) {
         name,
         gender: String(formData.get("gender") || ""),
         grade: String(formData.get("grade") || "").trim(),
+        trainingYears: String(formData.get("trainingYears") || ""),
         birthDate: String(formData.get("birthDate") || ""),
         joinedAt: String(formData.get("joinedAt") || todayISO()),
         group: String(formData.get("group") || "").trim(),
@@ -4572,13 +4576,13 @@ function trainingPage() {
         <label>参考队员（姓名仅本机显示）
         <select id="aiStudent"><option value="">不使用个人数据</option>${state.students.map((s,i)=>`<option value="${i}">${esc(s.name)} · ${esc(s.group||'未分组')}</option>`).join('')}</select></label>
         <fieldset id="aiFields" disabled>
-        ${['年龄段（不含生日）','各项目个人最佳成绩','最近 5 场成绩（不含比赛日期）','最近一次技术记录（含分段累计时间）','近 30 天考勤汇总'].map((v,i)=>`<label><input type="checkbox" value="${i}">${v}</label>`).join('')}
+        ${['年级','年龄（周岁，不含生日）','性别','训练组别','训练年限','各项目个人最佳成绩','最近 5 场成绩（不含比赛日期）','最近一次技术记录（含分段累计时间）','近 30 天考勤汇总'].map((v,i)=>`<label><input type="checkbox" value="${i}">${v}</label>`).join('')}
         </fieldset>
         <label><input type="checkbox" id="teamLoad">全队近 30 天计划课次和总米数</label>
         <button type="button" class="button" id="resetAuth">清空授权</button>
         <p>发往 DeepSeek 的完整提示词</p>
         <pre id="promptView"></pre>
-        <p>不发送姓名、联系方式、备注或头像。成绩组合仍可能识别个人。每次发送后清空授权。</p>
+        <p>不会提取姓名、联系方式、备注或头像。请检查年级和组别中是否含有个人信息。成绩组合仍可能识别个人。每次发送后清空授权。</p>
       </section>
       <div class="inline-actions"><button class="button button-primary" id="makePlan">生成训练草稿</button><button class="button" id="forgetKey">清除密钥</button></div>
       <p role="status" id="dsInfo">可先调整下方课程参数，再生成。请教练核对后采用。</p>
@@ -4600,6 +4604,17 @@ function trainingPage() {
     ${sessions.map(x=>`<div class="roll"><div><strong>${esc(x.date)} · ${esc(x.slot)} · ${esc(x.focus)}</strong><p>${Number(x.meters)} 米</p></div><button class="button" data-route="training/${esc(x.id)}">编辑课程</button></div>`).join('')||'<p>保存后可在这里编辑课程。</p>'}</section></div>`;
 }
 
+function fullAge(dob){
+  const today=todayISO();
+  if(typeof dob!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(dob)||dob>today)return null;
+  const d=new Date(dob+'T00:00:00Z');
+  if(!Number.isFinite(+d)||d.toISOString().slice(0,10)!==dob)return null;
+  return Number(today.slice(0,4))-Number(dob.slice(0,4))-Number(today.slice(5)<dob.slice(5));
+}
+function yearsLabel(person){
+  const n=person.trainingYears;
+  return n!=null && String(n).trim() && Number(n)>=0 && Number(n)<=100 ? Number(n)+'年' : '';
+}
 function bindTraining(){
   const form=document.querySelector('#workout');
   const edit=state.training?.find(x=>x.id===location.hash.split('/')[1]);
@@ -4618,18 +4633,18 @@ function bindTraining(){
     if(person){
       const races=state.records.filter(r=>r.studentId===person.id&&EVENT_MAP[r.eventKey]).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
       const summary=r=>EVENT_MAP[r.eventKey].label+' '+Number(r.seconds)+'秒';
-      if(checks[0].checked){
-        const dob=String(person.birthDate||'');
-        const age=Number(today.slice(0,4))-Number(dob.slice(0,4))-Number(today.slice(5)<dob.slice(5));
-        prompt.push('年龄段：'+(!/^\d{4}-\d\d-\d\d$/.test(dob)||age<0?'暂无':age<9?'9岁以下':age<12?'9至11岁':age<15?'12至14岁':age<18?'15至17岁':'成年'));
-      }
-      if(checks[1].checked){
+      const age=fullAge(person.birthDate);
+      const fields=[['年级',person.grade],['年龄',age===null?'':age+'岁'],['性别',person.gender],['训练组别',person.group],['训练年限',yearsLabel(person)]];
+      fields.forEach(([label,value],i)=>{
+        if(checks[i].checked)prompt.push(label+'：'+(String(value??'').trim()||'未填写，不推断'));
+      });
+      if(checks[5].checked){
         const best=new Map();
         for(const r of races)if(!best.has(r.eventKey)||Number(r.seconds)<Number(best.get(r.eventKey).seconds))best.set(r.eventKey,r);
         prompt.push('各项最佳：'+([...best.values()].map(summary).join('，')||'暂无'));
       }
-      if(checks[2].checked)prompt.push('成绩由近到远：'+(races.slice(0,5).map(summary).join('，')||'暂无'));
-      if(checks[3].checked){
+      if(checks[6].checked)prompt.push('成绩由近到远：'+(races.slice(0,5).map(summary).join('，')||'暂无'));
+      if(checks[7].checked){
         const valid=n=>Number.isFinite(Number(n))&&Number(n)>0;
         let result='暂无';
         for(const r of races){
@@ -4643,7 +4658,7 @@ function bindTraining(){
         }
         prompt.push('技术记录：'+result);
       }
-      if(checks[4].checked){
+      if(checks[8].checked){
         const marks=Object.entries(state.daily||{}).filter(([d])=>recent(d)).map(([,m])=>m?.[person.id]);
         prompt.push('近30天已登记考勤：'+statuses.map(v=>v+marks.filter(m=>m===v).length+'天').join('，'));
       }
