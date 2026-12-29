@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.7.2";
+const APP_VERSION = "1.7.3";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -1255,7 +1255,7 @@ function navigate(route) {
   }
 }
 
-function render(focusId = null) {
+function render() {
   if (!currentSession) {
     showAuthPage(authMode);
     return;
@@ -1309,18 +1309,6 @@ function render(focusId = null) {
   renderAccountChrome();
   if (route.name === "settings") refreshStorageEstimate();
 
-  if (focusId) {
-    requestAnimationFrame(() => {
-      const input = document.getElementById(focusId);
-      if (input) {
-        input.focus();
-        if (typeof input.setSelectionRange === "function" && input.value) {
-          const length = input.value.length;
-          input.setSelectionRange(length, length);
-        }
-      }
-    });
-  }
 }
 
 function pageTitle(route) {
@@ -1555,8 +1543,7 @@ function buildActivityFeed() {
   });
 }
 
-function renderStudentsPage() {
-  const groups = [...new Set(state.students.map((student) => student.group).filter(Boolean))].sort();
+function studentResults() {
   const term = ui.studentSearch.trim().toLowerCase();
   const students = state.students
     .filter((student) => ui.studentGroup === "all" || student.group === ui.studentGroup)
@@ -1572,6 +1559,78 @@ function renderStudentsPage() {
       return a.name.localeCompare(b.name, "zh-CN");
     });
 
+
+  return `${
+        students.length
+          ? `<section class="student-grid">${students.map(studentCard).join("")}</section>`
+          : emptyState(
+              "users",
+              "没有匹配的学生",
+              state.students.length ? "试试调整搜索词或筛选条件。" : "先添加第一名队员，建立完整的训练档案。",
+              state.students.length
+                ? '<button class="button button-ghost" data-action="clear-student-filters">清除筛选</button>'
+                : addStudentButton("添加第一名学生"),
+            )
+      }`;
+}
+
+function recordResults() {
+  const term = ui.recordSearch.trim().toLowerCase();
+  const records = [...state.records]
+    .filter((record) => ui.recordEvent === "all" || record.eventKey === ui.recordEvent)
+    .filter((record) => {
+      if (!term) return true;
+      const student = getStudent(record.studentId);
+      return [student?.name, EVENT_MAP[record.eventKey]?.label, record.note].some((value) =>
+        String(value || "").toLowerCase().includes(term),
+      );
+    })
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+
+  const grouped = records.reduce((groups, record) => {
+    (groups[record.date] ||= []).push(record);
+    return groups;
+  }, {});
+
+  return `${
+            records.length
+              ? Object.entries(grouped)
+                  .map(
+                    ([date, dayRecords]) => `
+                      <div class="date-group">
+                        <div class="date-label">${esc(formatDate(date, true))} · ${dayRecords.length} 条</div>
+                        <div class="card card-pad" style="padding-top:6px;padding-bottom:6px">
+                          <div class="record-list">
+                            ${dayRecords
+                              .map((record) => {
+                                const student = getStudent(record.studentId);
+                                return `
+                                  <div class="record-row clickable" data-record-id="${esc(record.id)}" tabindex="0" role="link" aria-label="查看 ${esc(student?.name || "学生")} ${esc(EVENT_MAP[record.eventKey]?.label || "成绩")} 详情">
+                                    <div class="record-name">
+                                      <strong>${esc(student?.name || "已删除学生")} · ${esc(EVENT_MAP[record.eventKey]?.label || "成绩")}</strong>
+                                      <p>${rankBadge(getRecordEventRank(record))} · ${record.note ? esc(record.note) : "训练成绩"}</p>
+                                    </div>
+                                    <span class="record-value">${formatTime(record.seconds)}<i class="record-open-arrow">${ICONS.arrow}</i></span>
+                                    <div class="row-actions">
+                                      <button class="row-action" data-action="edit-record" data-id="${esc(record.id)}" aria-label="编辑成绩">${ICONS.edit}</button>
+                                      <button class="row-action danger" data-action="delete-record" data-id="${esc(record.id)}" aria-label="删除成绩">${ICONS.trash}</button>
+                                    </div>
+                                  </div>
+                                `;
+                              })
+                              .join("")}
+                          </div>
+                        </div>
+                      </div>
+                    `,
+                  )
+                  .join("")
+              : emptyState("chart", "没有匹配的成绩", "调整筛选条件，或录入一条新成绩。", `<button class="button button-primary" data-action="add-record">${ICONS.plus}录入成绩</button>`)
+          }`;
+}
+
+function renderStudentsPage() {
+  const groups = [...new Set(state.students.map((student) => student.group).filter(Boolean))].sort();
   return `
     <div class="page">
       ${pageHeader(
@@ -1585,29 +1644,18 @@ function renderStudentsPage() {
           ${ICONS.search}
           <input id="studentSearch" type="search" value="${esc(ui.studentSearch)}" placeholder="搜索姓名、年级、分组或备注" autocomplete="off" />
         </label>
-        <select class="select" id="studentGroup" aria-label="按分组筛选">
+        <select class="select" id="studentGroupFilter" aria-label="按分组筛选">
           <option value="all">全部分组</option>
           ${groups.map((group) => `<option value="${esc(group)}" ${ui.studentGroup === group ? "selected" : ""}>${esc(group)}</option>`).join("")}
         </select>
-        <select class="select" id="studentStatus" aria-label="按状态筛选">
+        <select class="select" id="studentStatusFilter" aria-label="按状态筛选">
           <option value="all" ${ui.studentStatus === "all" ? "selected" : ""}>全部状态</option>
           <option value="active" ${ui.studentStatus === "active" ? "selected" : ""}>在队</option>
           <option value="paused" ${ui.studentStatus === "paused" ? "selected" : ""}>离队</option>
         </select>
       </div>
 
-      ${
-        students.length
-          ? `<section class="student-grid">${students.map(studentCard).join("")}</section>`
-          : emptyState(
-              "users",
-              "没有匹配的学生",
-              state.students.length ? "试试调整搜索词或筛选条件。" : "先添加第一名队员，建立完整的训练档案。",
-              state.students.length
-                ? '<button class="button button-ghost" data-action="clear-student-filters">清除筛选</button>'
-                : addStudentButton("添加第一名学生"),
-            )
-      }
+      <div id="studentResults">${studentResults()}</div>
     </div>
   `;
 }
@@ -2327,22 +2375,6 @@ function renderRecordDetailPage(recordId) {
 }
 
 function renderRecordsPage() {
-  const term = ui.recordSearch.trim().toLowerCase();
-  const records = [...state.records]
-    .filter((record) => ui.recordEvent === "all" || record.eventKey === ui.recordEvent)
-    .filter((record) => {
-      if (!term) return true;
-      const student = getStudent(record.studentId);
-      return [student?.name, EVENT_MAP[record.eventKey]?.label, record.note].some((value) =>
-        String(value || "").toLowerCase().includes(term),
-      );
-    })
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-
-  const grouped = records.reduce((groups, record) => {
-    (groups[record.date] ||= []).push(record);
-    return groups;
-  }, {});
   const strokeStats = STROKES.map((stroke) => {
     const count = state.records.filter((record) => EVENT_MAP[record.eventKey]?.stroke === stroke).length;
     return { stroke, count };
@@ -2372,7 +2404,7 @@ function renderRecordsPage() {
           ${ICONS.search}
           <input id="recordSearch" type="search" value="${esc(ui.recordSearch)}" placeholder="搜索学生、项目或备注" autocomplete="off" />
         </label>
-        <select class="select" id="recordEvent" aria-label="按项目筛选">
+        <select class="select" id="recordEventFilter" aria-label="按项目筛选">
           <option value="all">全部项目</option>
           ${["自由泳", "仰泳", "蛙泳", "蝶泳", "混合泳"]
             .map(
@@ -2390,41 +2422,7 @@ function renderRecordsPage() {
 
       <div class="records-layout">
         <section>
-          ${
-            records.length
-              ? Object.entries(grouped)
-                  .map(
-                    ([date, dayRecords]) => `
-                      <div class="date-group">
-                        <div class="date-label">${esc(formatDate(date, true))} · ${dayRecords.length} 条</div>
-                        <div class="card card-pad" style="padding-top:6px;padding-bottom:6px">
-                          <div class="record-list">
-                            ${dayRecords
-                              .map((record) => {
-                                const student = getStudent(record.studentId);
-                                return `
-                                  <div class="record-row clickable" data-record-id="${esc(record.id)}" tabindex="0" role="link" aria-label="查看 ${esc(student?.name || "学生")} ${esc(EVENT_MAP[record.eventKey]?.label || "成绩")} 详情">
-                                    <div class="record-name">
-                                      <strong>${esc(student?.name || "已删除学生")} · ${esc(EVENT_MAP[record.eventKey]?.label || "成绩")}</strong>
-                                      <p>${rankBadge(getRecordEventRank(record))} · ${record.note ? esc(record.note) : "训练成绩"}</p>
-                                    </div>
-                                    <span class="record-value">${formatTime(record.seconds)}<i class="record-open-arrow">${ICONS.arrow}</i></span>
-                                    <div class="row-actions">
-                                      <button class="row-action" data-action="edit-record" data-id="${esc(record.id)}" aria-label="编辑成绩">${ICONS.edit}</button>
-                                      <button class="row-action danger" data-action="delete-record" data-id="${esc(record.id)}" aria-label="删除成绩">${ICONS.trash}</button>
-                                    </div>
-                                  </div>
-                                `;
-                              })
-                              .join("")}
-                          </div>
-                        </div>
-                      </div>
-                    `,
-                  )
-                  .join("")
-              : emptyState("chart", "没有匹配的成绩", "调整筛选条件，或录入一条新成绩。", `<button class="button button-primary" data-action="add-record">${ICONS.plus}录入成绩</button>`)
-          }
+          <div id="recordResults">${recordResults()}</div>
         </section>
 
         <aside>
@@ -4329,15 +4327,15 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target;
-  if (target.id === "studentGroup") {
+  if (target.id === "studentGroupFilter") {
     ui.studentGroup = target.value;
-    render();
-  } else if (target.id === "studentStatus") {
+    refreshResults("student");
+  } else if (target.id === "studentStatusFilter") {
     ui.studentStatus = target.value;
-    render();
-  } else if (target.id === "recordEvent") {
+    refreshResults("student");
+  } else if (target.id === "recordEventFilter") {
     ui.recordEvent = target.value;
-    render();
+    refreshResults("record");
   } else if (target.id === "chartEvent") {
     ui.chartEventByStudent[target.dataset.studentId] = target.value;
     render();
@@ -4347,16 +4345,27 @@ document.addEventListener("change", (event) => {
   }
 });
 
-document.addEventListener("input", (event) => {
-  const target = event.target;
-  if (target.id === "studentSearch") {
-    ui.studentSearch = target.value;
-    render("studentSearch");
-  } else if (target.id === "recordSearch") {
-    ui.recordSearch = target.value;
-    render("recordSearch");
-  }
+// Keep the original input mounted so the browser owns its caret and IME session.
+function refreshResults(kind) {
+  const region = document.getElementById(kind + "Results");
+  if (region) region.innerHTML = kind === "student" ? studentResults() : recordResults();
+}
+const searchRoot = document.getElementById("app");
+const composing = new WeakSet();
+function updateSearch({target, isComposing}) {
+  if (isComposing || composing.has(target)) return;
+  const id = target.id;
+  if (id !== "studentSearch" && id !== "recordSearch") return;
+  if (ui[id] === target.value) return;
+  ui[id] = target.value;
+  refreshResults(id === "studentSearch" ? "student" : "record");
+}
+searchRoot.addEventListener("compositionstart", e => composing.add(e.target));
+searchRoot.addEventListener("compositionend", e => {
+  composing.delete(e.target);
+  updateSearch(e);
 });
+searchRoot.addEventListener("input", updateSearch);
 
 document.querySelector("#modalClose").addEventListener("click", closeModal);
 document.querySelector("#modalCancel").addEventListener("click", closeModal);
@@ -4693,7 +4702,9 @@ function bindTraining(){
   };
   el('resetAuth').onclick=clearAuth;
   el('authData').addEventListener('change',refreshAuth);
-  form.addEventListener('input',refreshAuth);
+  form.addEventListener('input', e => {
+    if (['meters','level','focus'].includes(e.target.name)) refreshAuth();
+  });
 
   clearAuth();
   generate.onclick=async()=>{

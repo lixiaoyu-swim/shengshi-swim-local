@@ -1,9 +1,9 @@
-const CACHE_NAME = "shengshi-swim-local-v13";
+const CACHE_NAME = "shengshi-swim-local-v14";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=local12",
-  "./app.js?v=local12",
+  "./styles.css?v=local13",
+  "./app.js?v=local13",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-192.png",
