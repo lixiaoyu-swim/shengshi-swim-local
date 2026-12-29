@@ -5,7 +5,7 @@ const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
 const PROMPT_KEY = "shengshi-swim-local:training-prompt";
 const DS_STORAGE_KEY = "shengshi-swim-local:deepseek-key";
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.8.1";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -361,6 +361,7 @@ function normaliseState(raw) {
           : "",
     },
     daily: raw.daily && typeof raw.daily==="object" ? raw.daily : {},
+    planDrafts: Array.isArray(raw.planDrafts) ? raw.planDrafts.filter(d=>d?.id && typeof d.date==="string" && typeof d.plan==="string") : [],
     training: Array.isArray(raw.training) ? raw.training.filter(x=>typeof x?.date==="string" && typeof x.id==="string" && x.marks && typeof x.marks==="object") : [],
     students: raw.students
       .filter((student) => student?.id && student?.name)
@@ -1373,6 +1374,28 @@ function addStudentButton(label = "添加学生") {
   `;
 }
 
+function dashboardPlans(){
+  const today=todayISO();
+  const order=['早训','午训','晚训'];
+  const items=[...(state.planDrafts||[]).map(x=>({...x,draft:true})),...(state.training||[]).map(x=>({...x,draft:false}))];
+  items.sort((a,b)=>b.date.localeCompare(a.date)||order.indexOf(a.slot)-order.indexOf(b.slot));
+  const row=x=>`<details class="lesson">
+    <summary><span><strong>${x.date===today?'':esc(x.date)+' · '}${esc(x.slot)} · ${esc(x.focus)}</strong>
+      <small>${esc(x.level)} · ${Number(x.meters)} 米${x.draft?' · AI 草稿，待确认':''}</small></span>
+      <span class="lessonToggle"></span></summary>
+    <div class="lessonText">${esc(x.plan||'未填写训练内容')}</div>
+    <button class="section-link" data-route="training/${esc(x.id)}">${x.draft?'继续编辑并保存':'编辑课程'}</button>
+  </details>`;
+  const current=items.filter(x=>x.date===today);
+  const other=items.filter(x=>x.date!==today);
+  return `<section class="card card-pad" id="todayPlans">
+    <div class="section-head"><div><h2>今日训练计划</h2><p>${today}</p></div>
+    <button class="section-link" data-route="training">新建计划</button></div>
+    ${current.map(row).join('')||'<p>今天还没有安排训练。</p>'}
+    ${other.length?`<details class="otherPlans"><summary>其他日期的计划（${other.length}）</summary>${other.map(row).join('')}</details>`:''}
+  </section>`;
+}
+
 function renderDashboardPage() {
   const activeStudents = state.students.filter((student) => student.status === "active");
   const pendingPenalties = state.penalties.filter((penalty) => penalty.status !== "completed");
@@ -1446,6 +1469,7 @@ function renderDashboardPage() {
         </div>
       </section>
 
+      ${dashboardPlans()}
       ${renderCoachBanner()}
 
       <section class="stats-grid" aria-label="训练数据概览">
@@ -4579,7 +4603,7 @@ bootstrap();
 
 function trainingPage() {
   const sessions = [...(state.training || [])].sort((a,b)=>b.date.localeCompare(a.date));
-  const edit = sessions.find(x=>x.id===location.hash.split('/')[1]);
+  const edit = [...(state.planDrafts||[]),...sessions].find(x=>x.id===location.hash.split('/')[1]);
 
   const month = todayISO().slice(0,7);
   const volume = sessions.filter(x=>x.date.startsWith(month)).reduce((n,x)=>n+Number(x.meters),0);
@@ -4650,10 +4674,13 @@ function yearsLabel(person){
 }
 function bindTraining(){
   const form=document.querySelector('#workout');
-  const edit=state.training?.find(x=>x.id===location.hash.split('/')[1]);
+  const routeId=location.hash.split('/')[1];
+  const draft=state.planDrafts?.find(x=>x.id===routeId);
+  const edit=state.training?.find(x=>x.id===(draft?.sourceId||routeId));
+  let draftId=draft?.id;
   const el=id=>document.getElementById(id);
   const statuses=['出勤','缺勤','请假'];
-  if(edit)requestAnimationFrame(()=>form.scrollIntoView());
+  if(edit||draft)requestAnimationFrame(()=>form.scrollIntoView());
   const key=el('dsKey'), info=el('dsInfo'), generate=el('makePlan'), preview=el('dsPreview'), text=el('dsText');
   const keyStatus=el('keyStatus');
   function restoreKey(){
@@ -4814,13 +4841,17 @@ function bindTraining(){
       info.textContent='已保留原文，生成结果在下方。';
       return;
     }
-    if(!edit)date.value=todayISO();
+    if(!edit&&!draft)date.value=todayISO();
     plan.value=text.textContent;
+    draftId ||= uid('draft');
+    const snapshot={...Object.fromEntries(new FormData(form)),id:draftId,sourceId:edit?.id||null};
+    state.planDrafts=[snapshot,...(state.planDrafts||[]).filter(d=>d.id!==draftId)];
+    saveState();
     preview.hidden=true;
     info.textContent='已填入下方课程，请核对后保存。';
     const notice=el('planNotice');
     notice.hidden=false;
-    notice.textContent=edit?'AI 计划已填入当前课程，尚未保存。':'AI 计划已填入今日课程，请核对课次和内容后保存。';
+    notice.textContent='总览已显示 AI 草稿，请核对后保存为正式课程。';
     plan.style.height='auto';
     plan.style.height=Math.min(420,Math.max(160,plan.scrollHeight+4))+'px';
     plan.scrollTop=0;
@@ -4833,8 +4864,9 @@ function bindTraining(){
     const list=state.training||[];
     if(list.some(x=>x.id!==edit?.id&&x.date===values.date&&x.slot===values.slot))return showToast('该课次已存在，请在课程记录中编辑');
     const marks=edit?.marks||{};
+    if(draftId)state.planDrafts=state.planDrafts.filter(d=>d.id!==draftId);
     state.training=[{...values,marks,id:edit?.id||uid('course')},...list.filter(x=>x!==edit)];
-    saveState(); navigate('training');showToast('已更新本机课程');
+    saveState(); navigate('training');showToast('已保存，可在总览查看完整计划');
   };
 }
 

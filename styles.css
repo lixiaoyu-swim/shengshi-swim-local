@@ -4852,3 +4852,14 @@ main {
   body input:not([type=checkbox]):not([type=radio]):not([type=file]),
   body textarea, body select { font-size: 16px !important; }
 }
+#todayPlans{min-width:0}
+#todayPlans summary{cursor:pointer;color:#075d68;padding:14px 0}
+.lesson,.otherPlans{border-top:1px solid #dee9ef}
+.lesson>summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lesson>summary::-webkit-details-marker{display:none}
+.lesson small{display:block;margin-top:5px;color:#52657a}
+.lessonToggle{font-size:14px;flex:none}
+.lessonToggle::after{content:"查看全文 ⌄"}
+.lesson[open] .lessonToggle::after{content:"收起 ⌃"}
+.lessonText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;padding:16px;background:#f0f7f9;border-radius:12px;color:#153c51}
+.lesson .section-link{margin:12px 0}
