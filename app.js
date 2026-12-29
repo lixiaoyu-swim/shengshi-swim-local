@@ -5,7 +5,7 @@ const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
 const PROMPT_KEY = "shengshi-swim-local:training-prompt";
 const DS_STORAGE_KEY = "shengshi-swim-local:deepseek-key";
-const APP_VERSION = "1.8.1";
+const APP_VERSION = "1.8.2";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -4616,7 +4616,7 @@ function trainingPage() {
       <p id="keyStatus" role="status"></p><label>API Key<input type="password" autocomplete="off" id="dsKey" placeholder="粘贴自己的 DeepSeek API Key"></label>
       <p>自动保存在本浏览器（未加密），不写入队伍备份。密钥用于 DeepSeek 身份验证，发送内容见下方预览，按你的账户计费。请勿在共享设备输入。</p>
       <section class="authData" id="promptPanel">
-        <label for="promptEditor">自定义提示词</label>
+        <label for="promptEditor">常用提示词模板</label>
         <textarea id="promptEditor" rows="7" maxlength="5000" style="font-size:16px;line-height:1.6;resize:vertical" placeholder="输入希望 AI 如何编排训练课"></textarea>
         <p>可直接改写。下方课程的水平、重点、距离和本次授权资料会自动附在末尾。请勿输入密钥或个人隐私。</p>
         <div class="inline-actions">
@@ -4636,8 +4636,11 @@ function trainingPage() {
         </fieldset>
         <label><input type="checkbox" id="teamLoad">全队近 30 天计划课次和总米数</label>
         <button type="button" class="button" id="resetAuth">清空授权</button>
-        <p>发往 DeepSeek 的完整提示词</p>
-        <pre id="promptView"></pre>
+        <label for="promptView">发往 DeepSeek 的完整提示词（可直接编辑）</label>
+        <textarea id="promptView" rows="12" style="font-size:16px;line-height:1.65;resize:vertical" placeholder="请输入本次要发送的完整内容"></textarea>
+        <p id="finalHint" role="status"></p>
+        <button type="button" class="button" id="rebuildPrompt">按当前设置重新生成全文</button>
+        <p>仅发送框内文字。更换队员、调整授权或确认发送会重置本次编辑。请勿粘贴密钥或身份信息。</p>
         <p>不会提取姓名、联系方式、备注或头像。请检查年级和组别中是否含有个人信息。成绩组合仍可能识别个人。每次发送后清空授权。</p>
       </section>
       <div class="inline-actions"><button class="button button-primary" id="makePlan">生成训练草稿</button><button class="button" id="forgetKey">清除密钥</button></div>
@@ -4779,6 +4782,20 @@ function bindTraining(){
     }
     return prompt.join('\n');
   }
+  const finalText=el('promptView'), hint=el('finalHint');
+  let edited=false;
+  function rebuildPrompt(){
+    finalText.value=compose();
+    edited=false;
+    hint.textContent='可以增删任何内容，包括课程参数和已授权数据。';
+  }
+  finalText.oninput=()=>{
+    edited=true;
+    hint.textContent='已手动修改，将按框内全文发送。';
+  };
+  el('rebuildPrompt').onclick=()=>{
+    if(!edited||confirm('用当前模板、课程参数和授权资料替换手动编辑的全文？'))rebuildPrompt();
+  };
   let previousStudent='';
   const needsStudent=()=>!studentPick.value&&checks.some(c=>c.checked);
   function refreshAuth(){
@@ -4788,32 +4805,32 @@ function bindTraining(){
       ? (state.students.length?'已勾选 '+count+' 项，请在上方选择队员后再生成。':'请先在学生档案添加队员，或取消个人选项。')
       : '已选择个人资料 '+count+' 项'+(el('teamLoad').checked?'，含全队计划汇总':'');
     status.classList.toggle('needsStudent',needsStudent());
-    el('promptView').textContent=compose();
+    if(!edited)rebuildPrompt();
+    else hint.textContent='已保留手动修改，模板或课程参数的变化不会自动写入。';
   }
   function clearAuth(){
     studentPick.value='';el('teamLoad').checked=false;
-    checks.forEach(c=>c.checked=false);previousStudent='';refreshAuth();
+    checks.forEach(c=>c.checked=false);previousStudent='';edited=false;refreshAuth();
   }
   studentPick.onchange=()=>{
     if(previousStudent && previousStudent!==studentPick.value)checks.forEach(c=>c.checked=false);
-    previousStudent=studentPick.value;
+    previousStudent=studentPick.value;edited=false;
     refreshAuth();
   };
   el('resetAuth').onclick=clearAuth;
-  el('authData').addEventListener('change',refreshAuth);
+  el('authData').addEventListener('change',e=>{if(e.target.type==='checkbox'){edited=false;refreshAuth()}});
   form.addEventListener('input', e => {
     if (['meters','level','focus'].includes(e.target.name)) refreshAuth();
   });
 
   clearAuth();
   generate.onclick=async()=>{
-    if(!editor.value.trim()){promptStatus.textContent="请先填写提示词。";editor.focus();return}
+    if(!finalText.value.trim()){hint.textContent='请输入要发送的完整提示词。';finalText.focus();return}
     if(needsStudent()){refreshAuth();studentPick.focus();studentPick.scrollIntoView({block:'center'});return}
     if(!key.value.trim()){info.textContent='请先填写 DeepSeek API Key';key.focus();return}
     const {focus,level,meters}=form.elements;
     if(!meters.reportValidity())return;
-    const payload=compose();
-    if(payload!==el('promptView').textContent){refreshAuth();info.textContent='数据已变化，请重新核对预览';return}
+    const payload=finalText.value;
     if(!confirm('确认将以下内容发给 DeepSeek？将按账户计费。\n\n'+payload))return;
     clearAuth();
     generate.disabled=true;preview.hidden=true;info.textContent='正在生成，请稍候…';
