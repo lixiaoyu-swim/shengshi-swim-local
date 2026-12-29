@@ -1,4 +1,4 @@
-const CACHE_NAME = "shengshi-swim-local-v11";
+const CACHE_NAME = "shengshi-swim-local-v12";
 const CORE_ASSETS = [
   "./",
   "./index.html",
