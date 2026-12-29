@@ -3,7 +3,8 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.7.3";
+const DS_STORAGE_KEY = "shengshi-swim-local:deepseek-key";
+const APP_VERSION = "1.7.4";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -3981,8 +3982,9 @@ function clearAllData() {
     title: "清空全部数据？",
     submitText: "确认清空",
     danger: true,
-    body: '<p class="delete-copy">当前设备上的全部学生、课程考勤、成绩、惩罚和教练头像都会被删除，队伍会变成空白状态。此操作无法撤销，建议先导出备份。</p>',
+    body: '<p class="delete-copy">当前设备上的全部学生、课程考勤、成绩、惩罚、教练头像和已保存的 API 密钥都会被删除，队伍会变成空白状态。此操作无法撤销，建议先导出备份。</p>',
     onSubmit: () => {
+      localStorage.removeItem(DS_STORAGE_KEY);
       state = emptyDataState();
       saveState();
       showToast("全部数据已清空");
@@ -4563,6 +4565,14 @@ async function bootstrap() {
   }
 }
 
+window.addEventListener('storage',event=>{
+  if(event.key!==DS_STORAGE_KEY && event.key!==null)return;
+  const input=document.getElementById('dsKey');
+  if(input){
+    input.value=event.newValue||'';
+    document.getElementById('keyStatus').textContent=input.value?'本机密钥已更新':'本机密钥已清除';
+  }
+});
 bootstrap();
 
 function trainingPage() {
@@ -4577,8 +4587,8 @@ function trainingPage() {
     <h2>训练计划</h2><span>本月计划 · ${volume.toLocaleString()} 米</span></div>
     <section class="poolCard" id="aiPanel">
       <h3>DeepSeek · AI 训练助手</h3>
-      <label>API Key<input type="password" autocomplete="off" id="dsKey" placeholder="粘贴自己的 DeepSeek API Key"></label>
-      <p>仅本页临时使用，不写入备份。密钥用于 DeepSeek 身份验证，发送内容见下方预览，按你的账户计费。请勿在共享设备输入。</p>
+      <p id="keyStatus" role="status"></p><label>API Key<input type="password" autocomplete="off" id="dsKey" placeholder="粘贴自己的 DeepSeek API Key"></label>
+      <p>自动保存在本浏览器（未加密），不写入队伍备份。密钥用于 DeepSeek 身份验证，发送内容见下方预览，按你的账户计费。请勿在共享设备输入。</p>
       <section class="authData" id="authData">
         <h3>本次数据授权</h3>
         <p>默认只发送课程参数。可选一名队员，勾选已获许可的资料。未成年人资料请先取得监护人同意。</p>
@@ -4633,7 +4643,29 @@ function bindTraining(){
   const statuses=['出勤','缺勤','请假'];
   if(edit)requestAnimationFrame(()=>form.scrollIntoView());
   const key=el('dsKey'), info=el('dsInfo'), generate=el('makePlan'), preview=el('dsPreview'), text=el('dsText');
-  el('forgetKey').onclick=()=>{key.value='';info.textContent='密钥已清除'};
+  const keyStatus=el('keyStatus');
+  function restoreKey(){
+    try {
+      key.value=localStorage.getItem(DS_STORAGE_KEY)||'';
+      keyStatus.textContent=key.value?'已从本机读取密钥':'尚未保存密钥';
+    } catch {
+      keyStatus.textContent='无法读取本机存储，可临时输入密钥。';
+    }
+  }
+  function persistKey(){
+    const value=key.value.trim();
+    try {
+      if(value)localStorage.setItem(DS_STORAGE_KEY,value);
+      else localStorage.removeItem(DS_STORAGE_KEY);
+      keyStatus.textContent=value?'密钥已保存在本机':'本机密钥已清除';
+    } catch {
+      keyStatus.textContent=value?'保存失败，仅本次可用。':'无法确认删除，请检查浏览器存储权限。';
+    }
+  }
+  restoreKey();
+  key.addEventListener('input',persistKey);
+  el('forgetKey').onclick=()=>{key.value='';persistKey()};
+
   const studentPick=el('aiStudent'), checks=[...el('aiFields').querySelectorAll('input')];
   function compose(){
     const {focus,level,meters}=form.elements;
