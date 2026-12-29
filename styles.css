@@ -4863,3 +4863,9 @@ main {
 .lesson[open] .lessonToggle::after{content:"收起 ⌃"}
 .lessonText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;padding:16px;background:#f0f7f9;border-radius:12px;color:#153c51}
 .lesson .section-link{margin:12px 0}
+.attendanceSave{position:sticky;bottom:10px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px;background:white;border:1px solid #c4dfe1;border-radius:14px;box-shadow:0 4px 16px #12374a14}
+#attendanceReceipt{margin:0;white-space:pre-line;line-height:1.55;font-size:13px}
+#attendanceReceipt.saved{color:#05685c}
+#attendanceReceipt.failed{color:#ac253b}
+@media(max-width:1024px){.attendanceSave{bottom:calc(72px + env(safe-area-inset-bottom))}#confirmAttendance{width:100%}}
+@media(max-height:500px){.attendanceSave{position:static}}

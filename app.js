@@ -5,7 +5,7 @@ const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
 const PROMPT_KEY = "shengshi-swim-local:training-prompt";
 const DS_STORAGE_KEY = "shengshi-swim-local:deepseek-key";
-const APP_VERSION = "1.8.2";
+const APP_VERSION = "1.8.3";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -4894,11 +4894,15 @@ function attendancePage(){
   const sessions=[...(state.training||[])].sort((a,b)=>b.date.localeCompare(a.date));
   return `<div class="page pool">    <section class="poolCard" id="dailyCard">
       <h3>每日考勤</h3>
-      <div class="inline-actions"><input type="date" aria-label="考勤日期" style="width:170px" id="dayPick" value="${todayISO()}"><button class="button" id="goToday">今天</button></div>
-      <p>每天一份，点击即保存到本机。切换日期可补登。</p>
+      <div class="inline-actions"><input type="date" aria-label="考勤日期" style="width:170px" id="dayPick" required value="${todayISO()}"><button class="button" id="goToday">今天</button></div>
+      <p>点名时自动保存到本机。点完后可确认保存并核对人数。</p>
       <strong id="dayCount" aria-live="polite"></strong>
       <button class="button" id="fillPresent">未点名的全设为出勤</button>
       <div id="dailyRows"></div>
+      <div class="attendanceSave">
+        <p id="attendanceReceipt" role="status"></p>
+        <button type="button" class="button button-primary" id="confirmAttendance">确认保存考勤</button>
+      </div>
       <details><summary>查看旧版分课次考勤</summary>
       ${sessions.filter(x=>Object.keys(x.marks).length).map(x=>`<p>${esc(x.date)} · ${esc(x.slot)}<br>${Object.entries(x.marks).map(([id,v])=>esc(state.students.find(s=>s.id===id)?.name||'已移除')+' '+esc(v)).join('，')}</p>`).join('')||'暂无旧记录'}</details>
     </section>
@@ -4915,9 +4919,32 @@ function bindAttendance(){
     const counts=statuses.map(v=>people.filter(s=>marks[s.id]===v).length);
     el('dayCount').textContent=statuses.map((v,i)=>v+' '+counts[i]).join(' · ')+' · 待点 '+(people.length-counts.reduce((a,b)=>a+b,0));
     el('dailyRows').innerHTML=people.map((s,i)=>`<div class="dailyLine"><strong>${esc(s.name)}</strong>${statuses.map((v,j)=>`<button data-row="${i}" data-choice="${j}" aria-pressed="${marks[s.id]===v}">${v}</button>`).join('')}</div>`).join('')||'暂无在训学生，请在学生档案中添加。';
+    const receipt=el('attendanceReceipt');
+    receipt.textContent=day.value+' · '+el('dayCount').textContent;
+    receipt.className='';
+    function persist(manual){
+      const date=day.value;
+      try{
+        saveState();
+        const saved=JSON.parse(localStorage.getItem(activeDataKey))?.daily?.[date];
+        if(!saved || JSON.stringify(saved)!==JSON.stringify(state.daily[date]))throw Error();
+        const time=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+        receipt.className='saved';
+        receipt.textContent=date+' · '+time+(manual?' 已确认保存到本机':' 已自动保存到本机')+'\n'+el('dayCount').textContent;
+        if(manual)showToast('考勤已保存并核对');
+      }catch{
+        receipt.className='failed';
+        receipt.textContent=date+' 保存未确认，请勿刷新。请检查浏览器存储空间后重试。';
+      }
+    }
+    el('confirmAttendance').onclick=()=>{
+      if(!day.value){day.reportValidity();return}
+      state.daily={...state.daily,[day.value]:marks};
+      persist(true);
+    };
     function store(next){
       state.daily={...state.daily,[day.value]:next};
-      saveState();drawDay();
+      drawDay();persist(false);
     }
     el('dailyRows').onclick=e=>{
       const btn=e.target.closest('[data-row]');
