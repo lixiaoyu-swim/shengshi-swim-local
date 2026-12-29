@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.7.0";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -4585,7 +4585,7 @@ function trainingPage() {
         <p>不会提取姓名、联系方式、备注或头像。请检查年级和组别中是否含有个人信息。成绩组合仍可能识别个人。每次发送后清空授权。</p>
       </section>
       <div class="inline-actions"><button class="button button-primary" id="makePlan">生成训练草稿</button><button class="button" id="forgetKey">清除密钥</button></div>
-      <p role="status" id="dsInfo">可先调整下方课程参数，再生成。请教练核对后采用。</p>
+      <p role="status" id="dsInfo">生成后自动填入下方课程，请核对后保存。</p>
       <div id="dsPreview" hidden><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit" id="dsText"></pre><button class="button" id="usePlan">采用草稿</button></div>
     </section>
 
@@ -4597,6 +4597,7 @@ function trainingPage() {
     <label>重点<select name="focus">${options(['技术','耐力','冲刺','恢复','混合泳'],edit?.focus)}</select></label>
     <label>水平<select name="level">${options(['基础','进阶','竞技'],edit?.level)}</select></label>
     <label>计划距离（米）<input name="meters" type="number" min="25" step="25" max="20000" required value="${Number(edit?.meters||2000)}"></label></div>
+    <p id="planNotice" role="status" hidden></p>
     <label>训练内容<textarea name="plan" rows="5" maxlength="6000" placeholder="热身、主项、间歇和放松…">${esc(edit?.plan||'')}</textarea></label>
 
     <button class="button button-primary">保存课程</button><div>    ${edit?'<button type="button" class="button" data-route="training">取消编辑</button>':''}</div></form>
@@ -4703,15 +4704,33 @@ function bindTraining(){
       if(!res.ok){info.textContent=({401:'密钥无效，请重新填写',402:'账户余额不足',429:'请求过于频繁'})[res.status]||'生成失败，状态码 '+res.status;return}
       const choice=(await res.json()).choices?.[0];
       if(!choice?.message?.content||choice.finish_reason!=='stop')throw Error();
-      text.textContent=choice.message.content;preview.hidden=false;info.textContent='草稿已生成，请核对后采用。';
+      if(!form.isConnected)return;
+      text.textContent=choice.message.content.trim();
+      if(!text.textContent)throw Error();
+      preview.hidden=false;
+      applyPlan();
     }catch{info.textContent='请求失败或超时，请检查网络和接口可用性。'}
     finally{clearTimeout(timer);generate.disabled=false}
   };
-  el('usePlan').onclick=()=>{
-    const plan=form.elements.plan;
-    if(plan.value&&!confirm('替换现有训练内容？'))return;
-    plan.value=text.textContent;form.scrollIntoView();
-  };
+  function applyPlan(){
+    const {plan,date}=form.elements;
+    if(plan.value.trim() && !confirm('已有训练内容，是否用 AI 计划替换？取消可保留原文，稍后再采用草稿。')){
+      info.textContent='已保留原文，生成结果在下方。';
+      return;
+    }
+    if(!edit)date.value=todayISO();
+    plan.value=text.textContent;
+    preview.hidden=true;
+    info.textContent='已填入下方课程，请核对后保存。';
+    const notice=el('planNotice');
+    notice.hidden=false;
+    notice.textContent=edit?'AI 计划已填入当前课程，尚未保存。':'AI 计划已填入今日课程，请核对课次和内容后保存。';
+    plan.style.height='auto';
+    plan.style.height=Math.min(420,Math.max(160,plan.scrollHeight+4))+'px';
+    plan.scrollTop=0;
+    form.scrollIntoView({block:'start'});
+  }
+  el('usePlan').onclick=applyPlan;
   form.onsubmit=e=>{
     e.preventDefault();
     const values=Object.fromEntries(new FormData(form));
