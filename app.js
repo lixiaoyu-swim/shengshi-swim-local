@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.5.0";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -1281,22 +1281,23 @@ function render(focusId = null) {
   } else if (route.name === "students") {
     html = renderStudentsPage();
   } else if (route.name === "records") {
-    html = renderRecordsPage();
+    html = recordTabs(false) + renderRecordsPage();
   } else if (route.name === "penalties") {
     html = renderPenaltiesPage();
   } else if (route.name === "settings") {
     html = renderSettingsPage();
   } else {
-    html = route.name==="training" ? trainingPage() : renderDashboardPage();
+    html = route.name==="training" ? recordTabs(true)+trainingPage() : route.name==="attendance" ? attendancePage() : renderDashboardPage();
   }
 
   app.innerHTML = html;
   if (route.name==="training") bindTraining();
-  setActiveNav(route.name);
+  if(route.name==="attendance") bindAttendance();
+  setActiveNav(route.name==="training"?"records":route.name);
   document.title = pageTitle(route);
   const mobileQuickAdd = document.querySelector("#mobileQuickAdd");
   if (mobileQuickAdd)
-    mobileQuickAdd.hidden = [
+    mobileQuickAdd.hidden = ["attendance","training",
       "settings",
       "recordDetail",
       "penaltyDetail",
@@ -1347,7 +1348,8 @@ function pageTitle(route) {
   if (route.name === "accounts") return "账户管理 · 省实游泳队";
   const titles = {
     dashboard: "总览 · 省实游泳队",
-    training: "训练与考勤 · 省实游泳队",
+    attendance: "每日考勤 · 省实游泳队",
+    training: "训练计划与 AI · 省实游泳队",
     students: "学生档案 · 省实游泳队",
     records: "比赛成绩 · 省实游泳队",
     penalties: "长距离惩罚 · 省实游泳队",
@@ -1438,7 +1440,7 @@ function renderDashboardPage() {
           <p>集中管理队员档案、比赛表现与训练惩罚，让每一段进步都有迹可循。</p>
           <div class="inline-actions">
             <button class="button button-light" data-action="add-record">${ICONS.plus}录入成绩</button>
-            <button class="button button-light" data-route="training">训练与考勤</button>
+            <button class="button button-light" data-route="attendance">每日考勤</button>
             <button class="button button-light" data-route="students">查看队员</button>
           </div>
         </div>
@@ -4559,22 +4561,25 @@ function trainingPage() {
   const options = (items,active)=>items.map(v=>`<option ${v===active?'selected':''}>${v}</option>`).join('');
   return `<div class="page pool">
     <div class="inline-actions"><button class="button" data-route="dashboard">← 总览</button>
-    <h2>训练与考勤</h2><span>本月计划 · ${volume.toLocaleString()} 米</span></div>
-    <div class="inline-actions"><button class="button" id="openDay">每日考勤</button><button class="button" id="openAI">AI 训练助手</button></div>
-    <section class="poolCard" id="dailyCard">
-      <h3>每日考勤</h3>
-      <div class="inline-actions"><input type="date" aria-label="考勤日期" style="width:170px" id="dayPick" value="${todayISO()}"><button class="button" id="goToday">今天</button></div>
-      <p>每天一份，点击即保存到本机。切换日期可补登。</p>
-      <strong id="dayCount" aria-live="polite"></strong>
-      <button class="button" id="fillPresent">未点名的全设为出勤</button>
-      <div id="dailyRows"></div>
-      <details><summary>查看旧版分课次考勤</summary>
-      ${sessions.filter(x=>Object.keys(x.marks).length).map(x=>`<p>${esc(x.date)} · ${esc(x.slot)}<br>${Object.entries(x.marks).map(([id,v])=>esc(state.students.find(s=>s.id===id)?.name||'已移除')+' '+esc(v)).join('，')}</p>`).join('')||'暂无旧记录'}</details>
-    </section>
+    <h2>训练计划</h2><span>本月计划 · ${volume.toLocaleString()} 米</span></div>
     <section class="poolCard" id="aiPanel">
       <h3>DeepSeek · AI 训练助手</h3>
       <label>API Key<input type="password" autocomplete="off" id="dsKey" placeholder="粘贴自己的 DeepSeek API Key"></label>
-      <p>仅本页临时使用，不写入备份。只向 DeepSeek 发送密钥及下方课程的重点、水平和距离，按你的账户计费。请勿在共享设备输入。</p>
+      <p>仅本页临时使用，不写入备份。密钥用于 DeepSeek 身份验证，发送内容见下方预览，按你的账户计费。请勿在共享设备输入。</p>
+      <section class="authData" id="authData">
+        <h3>本次数据授权</h3>
+        <p>默认只发送课程参数。可选一名队员，勾选已获许可的资料。未成年人资料请先取得监护人同意。</p>
+        <label>参考队员（姓名仅本机显示）
+        <select id="aiStudent"><option value="">不使用个人数据</option>${state.students.map((s,i)=>`<option value="${i}">${esc(s.name)} · ${esc(s.group||'未分组')}</option>`).join('')}</select></label>
+        <fieldset id="aiFields" disabled>
+        ${['年龄段（不含生日）','各项目个人最佳成绩','最近 5 场成绩（不含比赛日期）','最近一次技术记录（含分段累计时间）','近 30 天考勤汇总'].map((v,i)=>`<label><input type="checkbox" value="${i}">${v}</label>`).join('')}
+        </fieldset>
+        <label><input type="checkbox" id="teamLoad">全队近 30 天计划课次和总米数</label>
+        <button type="button" class="button" id="resetAuth">清空授权</button>
+        <p>发往 DeepSeek 的完整提示词</p>
+        <pre id="promptView"></pre>
+        <p>不发送姓名、联系方式、备注或头像。成绩组合仍可能识别个人。每次发送后清空授权。</p>
+      </section>
       <div class="inline-actions"><button class="button button-primary" id="makePlan">生成训练草稿</button><button class="button" id="forgetKey">清除密钥</button></div>
       <p role="status" id="dsInfo">可先调整下方课程参数，再生成。请教练核对后采用。</p>
       <div id="dsPreview" hidden><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit" id="dsText"></pre><button class="button" id="usePlan">采用草稿</button></div>
@@ -4599,11 +4604,131 @@ function bindTraining(){
   const form=document.querySelector('#workout');
   const edit=state.training?.find(x=>x.id===location.hash.split('/')[1]);
   const el=id=>document.getElementById(id);
+  const statuses=['出勤','缺勤','请假'];
+  if(edit)requestAnimationFrame(()=>form.scrollIntoView());
+  const key=el('dsKey'), info=el('dsInfo'), generate=el('makePlan'), preview=el('dsPreview'), text=el('dsText');
+  el('forgetKey').onclick=()=>{key.value='';info.textContent='密钥已清除'};
+  const studentPick=el('aiStudent'), checks=[...el('aiFields').querySelectorAll('input')];
+  function compose(){
+    const {focus,level,meters}=form.elements;
+    const prompt=[`用中文纯文本编排游泳课草案，水平${level.value}，重点${focus.value}，总量${Number(meters.value)}米。列热身、主项、放松各组距离、次数、间歇，核对总量，不安排憋气挑战。仅参考下列已提供数据，不推断缺失信息。`];
+    const today=todayISO(), start=addDaysISO(today,-29);
+    const recent=d=>d>=start&&d<=today;
+    const person=state.students[studentPick.value];
+    if(person){
+      const races=state.records.filter(r=>r.studentId===person.id&&EVENT_MAP[r.eventKey]).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+      const summary=r=>EVENT_MAP[r.eventKey].label+' '+Number(r.seconds)+'秒';
+      if(checks[0].checked){
+        const dob=String(person.birthDate||'');
+        const age=Number(today.slice(0,4))-Number(dob.slice(0,4))-Number(today.slice(5)<dob.slice(5));
+        prompt.push('年龄段：'+(!/^\d{4}-\d\d-\d\d$/.test(dob)||age<0?'暂无':age<9?'9岁以下':age<12?'9至11岁':age<15?'12至14岁':age<18?'15至17岁':'成年'));
+      }
+      if(checks[1].checked){
+        const best=new Map();
+        for(const r of races)if(!best.has(r.eventKey)||Number(r.seconds)<Number(best.get(r.eventKey).seconds))best.set(r.eventKey,r);
+        prompt.push('各项最佳：'+([...best.values()].map(summary).join('，')||'暂无'));
+      }
+      if(checks[2].checked)prompt.push('成绩由近到远：'+(races.slice(0,5).map(summary).join('，')||'暂无'));
+      if(checks[3].checked){
+        const valid=n=>Number.isFinite(Number(n))&&Number(n)>0;
+        let result='暂无';
+        for(const r of races){
+          const t=r.technical||{}, parts=[];
+          for(const [k,label] of [['underwaterKicks','水下腿次数'],['breakoutTime','出水秒数'],['breakoutDistance','出水米数']])
+            if(valid(t[k]))parts.push(label+Number(t[k]));
+          for(const x of getTechnical(r).splits){
+            if(valid(x.distance)&&(valid(x.timeSeconds)||valid(x.swolf)))parts.push(Number(x.distance)+'米'+(valid(x.timeSeconds)?'累计'+Number(x.timeSeconds)+'秒':'')+(valid(x.swolf)?' SWOF '+Number(x.swolf):''));
+          }
+          if(parts.length){result=EVENT_MAP[r.eventKey].label+' '+parts.join('，');break}
+        }
+        prompt.push('技术记录：'+result);
+      }
+      if(checks[4].checked){
+        const marks=Object.entries(state.daily||{}).filter(([d])=>recent(d)).map(([,m])=>m?.[person.id]);
+        prompt.push('近30天已登记考勤：'+statuses.map(v=>v+marks.filter(m=>m===v).length+'天').join('，'));
+      }
+    }
+    if(el('teamLoad').checked){
+      const lessons=(state.training||[]).filter(x=>recent(x.date));
+      prompt.push('近30天全队计划（非个人实际完成量）：'+lessons.length+'节，共'+lessons.reduce((sum,x)=>sum+(Number(x.meters)||0),0)+'米');
+    }
+    return prompt.join('\n');
+  }
+  const refreshAuth=()=>{el('promptView').textContent=compose()};
+  function clearAuth(){
+    studentPick.value='';el('teamLoad').checked=false;
+    checks.forEach(c=>c.checked=false);el('aiFields').disabled=true;refreshAuth();
+  }
+  studentPick.onchange=()=>{
+    checks.forEach(c=>c.checked=false);
+    el('aiFields').disabled=studentPick.value==='';
+    refreshAuth();
+  };
+  el('resetAuth').onclick=clearAuth;
+  el('authData').addEventListener('change',refreshAuth);
+  form.addEventListener('input',refreshAuth);
+
+  clearAuth();
+  generate.onclick=async()=>{
+    if(!key.value.trim()){info.textContent='请先填写 DeepSeek API Key';key.focus();return}
+    const {focus,level,meters}=form.elements;
+    if(!meters.reportValidity())return;
+    const payload=compose();
+    if(payload!==el('promptView').textContent){refreshAuth();info.textContent='数据已变化，请重新核对预览';return}
+    if(!confirm('确认将以下内容发给 DeepSeek？将按账户计费。\n\n'+payload))return;
+    clearAuth();
+    generate.disabled=true;preview.hidden=true;info.textContent='正在生成，请稍候…';
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),60000);
+    try{
+      const res=await fetch('https://api.deepseek.com/chat/completions',{
+        method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.value.trim()},
+        body:JSON.stringify({model:'deepseek-flash',thinking:{type:'disabled'},max_tokens:1500,messages:[{role:'user',content:payload}]})
+      });
+      if(!res.ok){info.textContent=({401:'密钥无效，请重新填写',402:'账户余额不足',429:'请求过于频繁'})[res.status]||'生成失败，状态码 '+res.status;return}
+      const choice=(await res.json()).choices?.[0];
+      if(!choice?.message?.content||choice.finish_reason!=='stop')throw Error();
+      text.textContent=choice.message.content;preview.hidden=false;info.textContent='草稿已生成，请核对后采用。';
+    }catch{info.textContent='请求失败或超时，请检查网络和接口可用性。'}
+    finally{clearTimeout(timer);generate.disabled=false}
+  };
+  el('usePlan').onclick=()=>{
+    const plan=form.elements.plan;
+    if(plan.value&&!confirm('替换现有训练内容？'))return;
+    plan.value=text.textContent;form.scrollIntoView();
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const values=Object.fromEntries(new FormData(form));
+    const list=state.training||[];
+    if(list.some(x=>x.id!==edit?.id&&x.date===values.date&&x.slot===values.slot))return showToast('该课次已存在，请在课程记录中编辑');
+    const marks=edit?.marks||{};
+    state.training=[{...values,marks,id:edit?.id||uid('course')},...list.filter(x=>x!==edit)];
+    saveState(); navigate('training');showToast('已更新本机课程');
+  };
+}
+
+function recordTabs(training){
+  return '<div class="recordsSwitch"><button data-route="records" aria-pressed="'+!training+'">比赛成绩</button><button data-route="training" aria-pressed="'+training+'">训练计划 · AI 助手</button></div>';
+}
+function attendancePage(){
+  const sessions=[...(state.training||[])].sort((a,b)=>b.date.localeCompare(a.date));
+  return `<div class="page pool">    <section class="poolCard" id="dailyCard">
+      <h3>每日考勤</h3>
+      <div class="inline-actions"><input type="date" aria-label="考勤日期" style="width:170px" id="dayPick" value="${todayISO()}"><button class="button" id="goToday">今天</button></div>
+      <p>每天一份，点击即保存到本机。切换日期可补登。</p>
+      <strong id="dayCount" aria-live="polite"></strong>
+      <button class="button" id="fillPresent">未点名的全设为出勤</button>
+      <div id="dailyRows"></div>
+      <details><summary>查看旧版分课次考勤</summary>
+      ${sessions.filter(x=>Object.keys(x.marks).length).map(x=>`<p>${esc(x.date)} · ${esc(x.slot)}<br>${Object.entries(x.marks).map(([id,v])=>esc(state.students.find(s=>s.id===id)?.name||'已移除')+' '+esc(v)).join('，')}</p>`).join('')||'暂无旧记录'}</details>
+    </section>
+</div>`;
+}
+function bindAttendance(){
+  const el=id=>document.getElementById(id);
   const day=el('dayPick');
   const statuses=['出勤','缺勤','请假'];
-  const jump=id=>el(id).scrollIntoView({block:'start'});
-  el('openDay').onclick=()=>jump('dailyCard');
-  el('openAI').onclick=()=>jump('aiPanel');
   function drawDay(){
     if(!day.value)day.value=todayISO();
     const marks=state.daily?.[day.value]||{};
@@ -4628,40 +4753,5 @@ function bindTraining(){
   day.onchange=drawDay;
   el('goToday').onclick=()=>{day.value=todayISO();drawDay()};
   drawDay();
-  if(edit)requestAnimationFrame(()=>form.scrollIntoView());
-  const key=el('dsKey'), info=el('dsInfo'), generate=el('makePlan'), preview=el('dsPreview'), text=el('dsText');
-  el('forgetKey').onclick=()=>{key.value='';info.textContent='密钥已清除'};
-  generate.onclick=async()=>{
-    if(!key.value.trim()){info.textContent='请先填写 DeepSeek API Key';key.focus();return}
-    const {focus,level,meters}=form.elements;
-    if(!meters.reportValidity())return;
-    generate.disabled=true;preview.hidden=true;info.textContent='正在生成，请稍候…';
-    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),60000);
-    try{
-      const res=await fetch('https://api.deepseek.com/chat/completions',{
-        method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal,
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.value.trim()},
-        body:JSON.stringify({model:'deepseek-flash',thinking:{type:'disabled'},max_tokens:1500,messages:[{role:'user',content:`用中文纯文本编排游泳训练课草案，水平${level.value}，重点${focus.value}，总量${Number(meters.value)}米。列热身、主项、放松各组距离、次数、间歇，核对总量，不安排憋气挑战。`}]})
-      });
-      if(!res.ok){info.textContent=({401:'密钥无效，请重新填写',402:'账户余额不足',429:'请求过于频繁'})[res.status]||'生成失败，状态码 '+res.status;return}
-      const choice=(await res.json()).choices?.[0];
-      if(!choice?.message?.content||choice.finish_reason!=='stop')throw Error();
-      text.textContent=choice.message.content;preview.hidden=false;info.textContent='草稿已生成，请核对后采用。';
-    }catch{info.textContent='请求失败或超时，请检查网络和接口可用性。'}
-    finally{clearTimeout(timer);generate.disabled=false}
-  };
-  el('usePlan').onclick=()=>{
-    const plan=form.elements.plan;
-    if(plan.value&&!confirm('替换现有训练内容？'))return;
-    plan.value=text.textContent;form.scrollIntoView();
-  };
-  form.onsubmit=e=>{
-    e.preventDefault();
-    const values=Object.fromEntries(new FormData(form));
-    const list=state.training||[];
-    if(list.some(x=>x.id!==edit?.id&&x.date===values.date&&x.slot===values.slot))return showToast('该课次已存在，请在课程记录中编辑');
-    const marks=edit?.marks||{};
-    state.training=[{...values,marks,id:edit?.id||uid('course')},...list.filter(x=>x!==edit)];
-    saveState(); navigate('training');showToast('已更新本机课程');
-  };
+
 }
