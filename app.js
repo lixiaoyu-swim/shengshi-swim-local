@@ -3,7 +3,7 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.7.2";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -4574,8 +4574,9 @@ function trainingPage() {
         <h3>本次数据授权</h3>
         <p>默认只发送课程参数。可选一名队员，勾选已获许可的资料。未成年人资料请先取得监护人同意。</p>
         <label>参考队员（姓名仅本机显示）
-        <select id="aiStudent"><option value="">不使用个人数据</option>${state.students.map((s,i)=>`<option value="${i}">${esc(s.name)} · ${esc(s.group||'未分组')}</option>`).join('')}</select></label>
-        <fieldset id="aiFields" disabled>
+        <select id="aiStudent"><option value="">请选择队员（可先勾选）</option>${state.students.map((s,i)=>`<option value="${i}">${esc(s.name)} · ${esc(s.group||'未分组')}</option>`).join('')}</select></label>
+        <p id="authStatus" role="status"></p>
+        <fieldset id="aiFields">
         ${['年级','年龄（周岁，不含生日）','性别','训练组别','训练年限','各项目个人最佳成绩','最近 5 场成绩（不含比赛日期）','最近一次技术记录（含分段累计时间）','近 30 天考勤汇总'].map((v,i)=>`<label><input type="checkbox" value="${i}">${v}</label>`).join('')}
         </fieldset>
         <label><input type="checkbox" id="teamLoad">全队近 30 天计划课次和总米数</label>
@@ -4670,14 +4671,24 @@ function bindTraining(){
     }
     return prompt.join('\n');
   }
-  const refreshAuth=()=>{el('promptView').textContent=compose()};
+  let previousStudent='';
+  const needsStudent=()=>!studentPick.value&&checks.some(c=>c.checked);
+  function refreshAuth(){
+    const count=checks.filter(c=>c.checked).length;
+    const status=el('authStatus');
+    status.textContent=needsStudent()
+      ? (state.students.length?'已勾选 '+count+' 项，请在上方选择队员后再生成。':'请先在学生档案添加队员，或取消个人选项。')
+      : '已选择个人资料 '+count+' 项'+(el('teamLoad').checked?'，含全队计划汇总':'');
+    status.classList.toggle('needsStudent',needsStudent());
+    el('promptView').textContent=compose();
+  }
   function clearAuth(){
     studentPick.value='';el('teamLoad').checked=false;
-    checks.forEach(c=>c.checked=false);el('aiFields').disabled=true;refreshAuth();
+    checks.forEach(c=>c.checked=false);previousStudent='';refreshAuth();
   }
   studentPick.onchange=()=>{
-    checks.forEach(c=>c.checked=false);
-    el('aiFields').disabled=studentPick.value==='';
+    if(previousStudent && previousStudent!==studentPick.value)checks.forEach(c=>c.checked=false);
+    previousStudent=studentPick.value;
     refreshAuth();
   };
   el('resetAuth').onclick=clearAuth;
@@ -4686,6 +4697,7 @@ function bindTraining(){
 
   clearAuth();
   generate.onclick=async()=>{
+    if(needsStudent()){refreshAuth();studentPick.focus();studentPick.scrollIntoView({block:'center'});return}
     if(!key.value.trim()){info.textContent='请先填写 DeepSeek API Key';key.focus();return}
     const {focus,level,meters}=form.elements;
     if(!meters.reportValidity())return;
