@@ -3,8 +3,9 @@ const DATA_CACHE_PREFIX = "shengshi-team-data-v1:";
 const LOCAL_ONLY_MODE = true;
 const LOCAL_DATA_KEY = "shengshi-swim-local-data-v1";
 const BACKUP_META_KEY = "shengshi-swim-backup-meta-v1";
+const PROMPT_KEY = "shengshi-swim-local:training-prompt";
 const DS_STORAGE_KEY = "shengshi-swim-local:deepseek-key";
-const APP_VERSION = "1.7.4";
+const APP_VERSION = "1.8.0";
 const BACKUP_REMINDER_DAYS = 7;
 
 const EVENTS = [
@@ -3982,8 +3983,9 @@ function clearAllData() {
     title: "清空全部数据？",
     submitText: "确认清空",
     danger: true,
-    body: '<p class="delete-copy">当前设备上的全部学生、课程考勤、成绩、惩罚、教练头像和已保存的 API 密钥都会被删除，队伍会变成空白状态。此操作无法撤销，建议先导出备份。</p>',
+    body: '<p class="delete-copy">当前设备上的全部学生、课程考勤、成绩、惩罚、教练头像、提示词模板和已保存的 API 密钥都会被删除，队伍会变成空白状态。此操作无法撤销，建议先导出备份。</p>',
     onSubmit: () => {
+      localStorage.removeItem(PROMPT_KEY);
       localStorage.removeItem(DS_STORAGE_KEY);
       state = emptyDataState();
       saveState();
@@ -4589,6 +4591,16 @@ function trainingPage() {
       <h3>DeepSeek · AI 训练助手</h3>
       <p id="keyStatus" role="status"></p><label>API Key<input type="password" autocomplete="off" id="dsKey" placeholder="粘贴自己的 DeepSeek API Key"></label>
       <p>自动保存在本浏览器（未加密），不写入队伍备份。密钥用于 DeepSeek 身份验证，发送内容见下方预览，按你的账户计费。请勿在共享设备输入。</p>
+      <section class="authData" id="promptPanel">
+        <label for="promptEditor">自定义提示词</label>
+        <textarea id="promptEditor" rows="7" maxlength="5000" style="font-size:16px;line-height:1.6;resize:vertical" placeholder="输入希望 AI 如何编排训练课"></textarea>
+        <p>可直接改写。下方课程的水平、重点、距离和本次授权资料会自动附在末尾。请勿输入密钥或个人隐私。</p>
+        <div class="inline-actions">
+          <button type="button" class="button button-primary" id="savePrompt">保存为常用模板</button>
+          <button type="button" class="button" id="defaultPrompt">恢复默认</button>
+        </div>
+        <p id="promptStatus" role="status"></p>
+      </section>
       <section class="authData" id="authData">
         <h3>本次数据授权</h3>
         <p>默认只发送课程参数。可选一名队员，勾选已获许可的资料。未成年人资料请先取得监护人同意。</p>
@@ -4667,9 +4679,37 @@ function bindTraining(){
   el('forgetKey').onclick=()=>{key.value='';persistKey()};
 
   const studentPick=el('aiStudent'), checks=[...el('aiFields').querySelectorAll('input')];
+  const editor=el('promptEditor'), promptStatus=el('promptStatus');
+  const defaultPrompt='用中文纯文本编排游泳课草案。列出热身、主项、放松各组距离、次数、间歇，核对总量，不安排憋气挑战。仅参考已提供数据，不推断缺失信息。';
+  editor.value=defaultPrompt;
+  promptStatus.textContent='正在使用默认提示词。';
+  try{
+    const saved=localStorage.getItem(PROMPT_KEY);
+    if(saved){editor.value=saved;promptStatus.textContent='已加载本机常用模板。'}
+  }catch{promptStatus.textContent='无法读取模板，仍可临时修改。'}
+  editor.oninput=()=>{
+    promptStatus.textContent='修改本次生效，保存模板后可重复使用。';
+    refreshAuth();
+  };
+  el('savePrompt').onclick=()=>{
+    if(!editor.value.trim()){promptStatus.textContent='请先填写提示词。';return}
+    try{
+      localStorage.setItem(PROMPT_KEY,editor.value);
+      promptStatus.textContent='已保存到本浏览器，仅保存上方文字。';
+    }catch{promptStatus.textContent='保存失败，仍可本次使用。'}
+  };
+  el('defaultPrompt').onclick=()=>{
+    if(!confirm('恢复默认提示词并删除本浏览器保存的常用模板？'))return;
+    editor.value=defaultPrompt;
+    refreshAuth();
+    try{
+      localStorage.removeItem(PROMPT_KEY);
+      promptStatus.textContent='已恢复默认提示词。';
+    }catch{promptStatus.textContent='本次已恢复默认，无法删除本机模板。'}
+  };
   function compose(){
     const {focus,level,meters}=form.elements;
-    const prompt=[`用中文纯文本编排游泳课草案，水平${level.value}，重点${focus.value}，总量${Number(meters.value)}米。列热身、主项、放松各组距离、次数、间歇，核对总量，不安排憋气挑战。仅参考下列已提供数据，不推断缺失信息。`];
+    const prompt=[editor.value.trim(), "课程参数：水平"+level.value+"，重点"+focus.value+"，总量"+Number(meters.value)+"米。"];
     const today=todayISO(), start=addDaysISO(today,-29);
     const recent=d=>d>=start&&d<=today;
     const person=state.students[studentPick.value];
@@ -4740,6 +4780,7 @@ function bindTraining(){
 
   clearAuth();
   generate.onclick=async()=>{
+    if(!editor.value.trim()){promptStatus.textContent="请先填写提示词。";editor.focus();return}
     if(needsStudent()){refreshAuth();studentPick.focus();studentPick.scrollIntoView({block:'center'});return}
     if(!key.value.trim()){info.textContent='请先填写 DeepSeek API Key';key.focus();return}
     const {focus,level,meters}=form.elements;
